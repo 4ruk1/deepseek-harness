@@ -335,6 +335,11 @@ export class ApiSessionAgentController {
     const attached = this.ctx.sessions.get(sessionId)
     const live = this.ctx.agents.get(sessionId)
     if (attached !== undefined && hasApiSessionSubagentOwner(attached)) {
+      // A child that never started a turn owns its identity for subagent
+      // delivery only. Treat it like any other unusable blank and mint a new
+      // Session, so a failed delegation cannot block New Session for the
+      // whole Workspace; a started child keeps the rejection below.
+      if (this.isBlank(attached)) return this.createMinted(request.cwd, await this.composeAgent(request.agentPreset))
       throw new ApiSessionSubagentOwnership(sessionId)
     }
     if (live !== undefined) {
@@ -355,6 +360,11 @@ export class ApiSessionAgentController {
     {
       using observed = observation
       if (hasApiSessionSubagentOwner({ header: observed.header })) {
+        // A header-only orphan from a failed delegation is unusable as a
+        // blank; only a started child is protected from adoption.
+        if (!observed.events.some(event => event.type === 'turn/start')) {
+          return this.createMinted(request.cwd, await this.composeAgent(request.agentPreset))
+        }
         throw new ApiSessionSubagentOwnership(sessionId)
       }
       if (!await this.namesDirectory(observed.header.cwd, request.cwd)) {
